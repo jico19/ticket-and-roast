@@ -14,6 +14,7 @@ const CRISIS_HUD_LABELS: Readonly<Record<CrisisKind, string>> = {
 };
 
 export interface HudCallbacks {
+  onOpenHome?: () => void;
   onOpenHelp: () => void;
   onOpenSettings: () => void;
   onAudioToggle: (patch: { musicEnabled?: boolean; muted?: boolean }) => void;
@@ -32,6 +33,7 @@ export class HudController {
   private readonly pauseBtn: HTMLButtonElement;
   private readonly musicBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
+  private readonly homeBtn: HTMLButtonElement;
   private readonly helpBtn: HTMLButtonElement;
   private readonly settingsBtn: HTMLButtonElement;
   private readonly unsubscribe: () => void;
@@ -52,6 +54,7 @@ export class HudController {
     this.pauseBtn = this.getRequired<HTMLButtonElement>('hud-pause-btn');
     this.musicBtn = this.getRequired<HTMLButtonElement>('hud-music-btn');
     this.muteBtn = this.getRequired<HTMLButtonElement>('hud-mute-btn');
+    this.homeBtn = this.getRequired<HTMLButtonElement>('hud-home-btn');
     this.helpBtn = this.getRequired<HTMLButtonElement>('hud-help-btn');
     this.settingsBtn = this.getRequired<HTMLButtonElement>('hud-settings-btn');
 
@@ -77,6 +80,12 @@ export class HudController {
       }
       this.callbacks.onAudioToggle({ muted });
       this.syncAudioButtons();
+    });
+
+    this.homeBtn.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playChipClick();
+      this.callbacks.onOpenHome?.();
     });
 
     this.helpBtn.addEventListener('click', () => {

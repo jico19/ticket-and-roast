@@ -54,6 +54,7 @@ import { HelpModal } from './ui/helpModal';
 import { HudController } from './ui/hud';
 import { IntroCutscene } from './ui/introCutscene';
 import { ItDeskModal } from './ui/itDeskModal';
+import { LandingPage } from './ui/landingPage';
 import { SettingsModal } from './ui/settingsModal';
 import { TitleOverlay } from './ui/titleOverlay';
 import { TutorialOverlay } from './ui/tutorialOverlay';
@@ -220,6 +221,7 @@ function bootstrap(): void {
   const dialogueRoot = getRequiredElement<HTMLElement>('dialogue-overlay');
   const modalRoot = getRequiredElement<HTMLElement>('modal-root');
   const titleRoot = getRequiredElement<HTMLElement>('title-overlay');
+  const landingRoot = getRequiredElement<HTMLElement>('landing-page');
   const utilityRoot = getRequiredElement<HTMLElement>('utility-modal-root');
   const tutorialRoot = getRequiredElement<HTMLElement>('tutorial-overlay');
   const dayBannerEl = getRequiredElement<HTMLElement>('day-transition');
@@ -418,6 +420,7 @@ function bootstrap(): void {
   let docModal: DocModal;
   let eodModal: EodModal;
   let titleOverlay: TitleOverlay;
+  let landingPage: LandingPage;
   let helpModal: HelpModal;
   let settingsModal: SettingsModal;
   let tutorialOverlay: TutorialOverlay;
@@ -426,9 +429,11 @@ function bootstrap(): void {
 
   let pendingKbTip = false;
   let pendingCrisisTip = false;
+  let hasEnteredShift = false;
 
   const isAnyOverlayOpen = (): boolean =>
     titleOverlay.isOpen() ||
+    landingPage.isOpen() ||
     introCutscene.isActive() ||
     dialogueBox.isOpen() ||
     puzzleHost.isOpen() ||
@@ -719,15 +724,17 @@ function bootstrap(): void {
       talkedToCoworker = false;
       pendingKbTip = false;
       applySettings({ tutorialCompleted: false, seenTips: [] });
-      if (titleOverlay.isOpen()) {
+      if (titleOverlay.isOpen() || landingPage.isOpen()) {
         const snap = loadSaveSnapshot();
         titleOverlay.hide();
+        landingPage.hide();
         if (snap) {
           store.loadFromSnapshot(snap);
         } else {
           store.startNewGame();
           saveProgress();
         }
+        hasEnteredShift = true;
         resetPlayerToSpawn();
         syncInputPause();
       }
@@ -759,9 +766,12 @@ function bootstrap(): void {
       resetPlayerToSpawn();
       helpdeskPanel.setActiveTab('queue');
 
-      if (titleOverlay.isOpen()) {
-        titleOverlay.show(null);
+      if (titleOverlay.isOpen() || landingPage.isOpen()) {
+        hasEnteredShift = false;
+        titleOverlay.hide();
+        landingPage.show({ snapshot: null, inActiveShift: false });
       } else {
+        hasEnteredShift = true;
         store.startNewGame();
         startDay1Onboarding(true, 1);
       }
@@ -1080,7 +1090,76 @@ function bootstrap(): void {
     onOpenSettings: openSettings,
   });
 
+  landingPage = new LandingPage({
+    rootEl: landingRoot,
+    atlas,
+    onResumeShift: () => {
+      audio.unlock();
+      audio.playChipClick();
+      store.setTitleOpen(false);
+      syncInputPause();
+    },
+    onContinue: (snapshot) => {
+      audio.unlock();
+      audio.playChipClick();
+      hasEnteredShift = true;
+      puzzleHost.clearProgress();
+      crisisModal.clearProgress();
+      clearSpeechBubbles();
+      store.loadFromSnapshot(snapshot);
+      resetPlayerToSpawn();
+      syncInputPause();
+      showDayTransition(snapshot.day);
+    },
+    onNewGame: () => {
+      audio.unlock();
+      audio.playChipClick();
+      hasEnteredShift = true;
+      clearSaveSnapshot();
+      puzzleHost.clearProgress();
+      crisisModal.clearProgress();
+      clearSpeechBubbles();
+      talkedToCoworker = false;
+      store.startNewGame();
+      saveProgress();
+      resetPlayerToSpawn();
+      syncInputPause();
+      if (!settings.tutorialCompleted) {
+        startDay1Onboarding(true, 1);
+      } else {
+        showDayTransition(1);
+      }
+    },
+    onOpenHelp: openHelp,
+    onOpenSettings: openSettings,
+  });
+
   hud = new HudController(store, audio, {
+    onOpenHome: () => {
+      if (
+        introCutscene.isActive() ||
+        dialogueBox.isOpen() ||
+        puzzleHost.isOpen() ||
+        itDeskModal.isOpen() ||
+        arcadeModal.isOpen() ||
+        crisisModal.isOpen() ||
+        docModal.isOpen() ||
+        eodModal.isOpen()
+      ) {
+        showToast('Close the active panel or finish the intro before opening Home.');
+        return;
+      }
+      if (helpModal.isOpen()) helpModal.close();
+      if (settingsModal.isOpen()) settingsModal.close();
+      const st = store.getState();
+      store.setTitleOpen(true);
+      landingPage.show({
+        snapshot: createSnapshotFromState(st),
+        inActiveShift: hasEnteredShift,
+        activeDay: st.day,
+      });
+      syncInputPause();
+    },
     onOpenHelp: openHelp,
     onOpenSettings: openSettings,
     onAudioToggle: (patch) => {
@@ -1194,8 +1273,11 @@ function bootstrap(): void {
   handleResize();
   window.addEventListener('resize', handleResize);
 
-  // Show Title / Continue overlay on startup
-  titleOverlay.show(loadSaveSnapshot());
+  // Show Landing Page (Overview, Features, Mechanics & Updates) on startup
+  landingPage.show({
+    snapshot: loadSaveSnapshot(),
+    inActiveShift: false,
+  });
   syncInputPause();
 
   let lastPromptText = '';
